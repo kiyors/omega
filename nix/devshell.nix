@@ -1,25 +1,22 @@
 {
   pkgs,
+  crucibleLib,
   rustToolchain,
 }:
 
-pkgs.mkShell {
+crucibleLib.toolchain {
+  # Carries rust-analyzer for its rustc and exports RUST_SRC_PATH.
+  rust = rustToolchain;
   packages =
     with pkgs;
     [
-      rustToolchain
       openssl
       pkg-config
-      rust-analyzer
       taplo
     ]
     ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
       pkgs.libiconv
     ];
-
-  env = {
-    RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";
-  };
 
   shellHook = ''
     unset SDKROOT

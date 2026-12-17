@@ -3,67 +3,67 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    fenix = {
-      url = "github:nix-community/fenix";
+    crucible = {
+      url = "github:kiyors/crucible";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # Must match `channel` in rust-toolchain.toml.
+    rust-manifest = {
+      url = "https://static.rust-lang.org/dist/channel-rust-1.99.0.toml";
+      flake = false;
     };
   };
 
   outputs =
-    { self, ... }@inputs:
+    {
+      self,
+      nixpkgs,
+      crucible,
+      rust-manifest,
+    }:
     let
-      supportedSystems = [
-        "x86_64-linux"
-        "aarch64-linux"
-        "x86_64-darwin"
-        "aarch64-darwin"
-      ];
-      forEachSupportedSystem =
-        f:
-        inputs.nixpkgs.lib.genAttrs supportedSystems (
-          system:
-          f {
-            pkgs = import inputs.nixpkgs {
-              inherit system;
-              overlays = [ self.overlays.default ];
-            };
-          }
-        );
+      forEachSupportedSystem = crucible.lib.forAllSystems;
     in
     {
       overlays.default = final: prev: {
-        rustToolchain =
-          with inputs.fenix.packages.${prev.stdenv.hostPlatform.system};
-          combine (
-            with (toolchainOf {
-              channel = "1.99.0";
-              sha256 = "sha256-zm3dyIY2T414ZRR3EhLOvptzG6gta4WZUcawzMUWtqI=";
-            });
-            [
-              clippy
-              rustc
-              cargo
-              rustfmt
-              rust-src
-            ]
-          );
+        rustToolchain = crucible.lib.${prev.stdenv.hostPlatform.system}.rust.fromToolchainFile {
+          file = ./rust-toolchain.toml;
+          manifest = rust-manifest;
+        };
       };
 
       # Delegates derivation (buildRustPackage with pname = "omega") to ./nix/package.nix
       packages = forEachSupportedSystem (
-        { pkgs }:
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ self.overlays.default ];
+          };
+        in
         {
-          default = pkgs.callPackage ./nix/package.nix { };
-          omega = pkgs.callPackage ./nix/package.nix { };
+          default = pkgs.callPackage ./nix/package.nix {
+            rustPlatform = pkgs.rustToolchain.rustPlatform;
+          };
+          omega = pkgs.callPackage ./nix/package.nix {
+            rustPlatform = pkgs.rustToolchain.rustPlatform;
+          };
         }
       );
 
       # Delegates devShell to ./nix/devshell.nix
       devShells = forEachSupportedSystem (
-        { pkgs }:
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ self.overlays.default ];
+          };
+        in
         {
           default = import ./nix/devshell.nix {
             inherit pkgs;
+            crucibleLib = crucible.lib.${system};
             rustToolchain = pkgs.rustToolchain;
           };
         }
